@@ -37,6 +37,29 @@ const send = (data = valid, key = randomUUID()) =>
     .set("Origin", "http://127.0.0.1:5173")
     .set("Idempotency-Key", key)
     .send(data);
+test("newsletter records explicit consent encrypted and deduplicates email addresses", async () => {
+  const first = await request(app).post("/api/newsletter").send({ email: "News@Example.test", consent: true, locale: "pt-PT" });
+  expect(first.status).toBe(201);
+  expect(first.body.reference).toMatch(/^[a-f0-9-]{36}$/);
+  const repeat = await request(app).post("/api/newsletter").send({ email: "news@example.test", consent: true, locale: "en" });
+  expect(repeat.body.reference).toBe(first.body.reference);
+  expect(readFileSync(join(directory, "quotes.sqlite")).includes(Buffer.from("news@example.test"))).toBe(false);
+  expect(repository.pending()).toEqual([]);
+});
+test.each([
+  { email: "news@example.test", consent: false, locale: "pt-PT" },
+  { email: "invalid", consent: true, locale: "pt-PT" },
+  { email: "news@example.test", consent: true, locale: "pt-PT", admin: true },
+])("newsletter rejects invalid or missing consent", async data => {
+  expect((await request(app).post("/api/newsletter").send(data)).status).toBe(400);
+});
+test("newsletter applies origin and rate protections", async () => {
+  expect((await request(app).post("/api/newsletter").set("Origin", "https://attacker.example").send({ email: "news@example.test", consent: true, locale: "pt-PT" })).status).toBe(403);
+  app = createApp({ repository, limit: 1 });
+  const payload = { email: "news@example.test", consent: true, locale: "pt-PT" };
+  expect((await request(app).post("/api/newsletter").send(payload)).status).toBe(201);
+  expect((await request(app).post("/api/newsletter").send(payload)).status).toBe(429);
+});
 test("persists a valid quote encrypted and returns an opaque reference", async () => {
   const result = await send();
   expect(result.status).toBe(201);

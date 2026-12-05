@@ -4,6 +4,7 @@ import {
   createCipheriv,
   createDecipheriv,
   randomUUID,
+  createHmac,
 } from "node:crypto";
 import {
   mkdirSync,
@@ -39,6 +40,7 @@ export function createRepository({
   db.exec(
     "PRAGMA journal_mode=DELETE; PRAGMA secure_delete=ON; CREATE TABLE IF NOT EXISTS quotes (id TEXT PRIMARY KEY, request_key TEXT UNIQUE NOT NULL, created_at INTEGER NOT NULL, payload TEXT NOT NULL, notified INTEGER NOT NULL DEFAULT 0)",
   );
+  db.exec("CREATE TABLE IF NOT EXISTS newsletter (id TEXT PRIMARY KEY, email_hash TEXT UNIQUE NOT NULL, created_at INTEGER NOT NULL, payload TEXT NOT NULL)");
   function encrypt(value) {
     const iv = randomBytes(12);
     const cipher = createCipheriv("aes-256-gcm", encryptionKey, iv);
@@ -64,6 +66,14 @@ export function createRepository({
     );
   }
   return {
+    saveNewsletter(data) {
+      const emailHash = createHmac("sha256", encryptionKey).update(data.email.toLowerCase()).digest("hex");
+      const existing = db.prepare("SELECT id FROM newsletter WHERE email_hash=?").get(emailHash);
+      if (existing) return existing.id;
+      const id = randomUUID();
+      db.prepare("INSERT INTO newsletter (id,email_hash,created_at,payload) VALUES (?,?,?,?)").run(id,emailHash,Date.now(),encrypt(data));
+      return id;
+    },
     save(data, requestKey) {
       const existing = db
         .prepare("SELECT id,payload FROM quotes WHERE request_key=?")
@@ -98,9 +108,11 @@ export function createRepository({
     purge(days = 90) {
       if (!Number.isInteger(days) || days < 1 || days > 90)
         throw new Error("Retention must be 1–90 days");
-      return db
+      const quotesRemoved = db
         .prepare("DELETE FROM quotes WHERE created_at < ?")
         .run(Date.now() - days * 86400000).changes;
+      const newsletterRemoved = db.prepare("DELETE FROM newsletter WHERE created_at < ?").run(Date.now() - days * 86400000).changes;
+      return quotesRemoved + newsletterRemoved;
     },
     count() {
       return db.prepare("SELECT COUNT(*) as count FROM quotes").get().count;

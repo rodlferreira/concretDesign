@@ -1,4 +1,4 @@
-import { randomBytes, createCipheriv, createDecipheriv } from 'node:crypto';
+import { randomBytes, createCipheriv, createDecipheriv, createHmac, randomUUID } from 'node:crypto';
 import { get, put, list } from '@vercel/blob';
 
 // Immutable encrypted records; private Blob storage survives function restarts.
@@ -32,6 +32,16 @@ export function createBlobRepository({ key = process.env.DATA_ENCRYPTION_KEY,
     return existing.id;
   }
   return {
+    async saveNewsletter(data) {
+      const hash = createHmac('sha256', encryptionKey).update(data.email.toLowerCase()).digest('hex');
+      const path = `newsletter/${hash}.bin`;
+      const existing = await read(path);
+      if (existing) return existing.id;
+      const record = { id: randomUUID(), createdAt: Date.now(), data };
+      try { await storage.put(path, encrypt(record), options); }
+      catch (error) { const winner = await read(path); if (winner) return winner.id; throw error; }
+      return record.id;
+    },
     async save(data, requestKey) {
       const path = `quotes/${requestKey}.bin`;
       const existing = await read(path);

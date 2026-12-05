@@ -109,6 +109,21 @@ export function createApp({
       }
     },
   );
+  app.post(
+    "/api/newsletter",
+    rateLimit({ windowMs: 15 * 60 * 1000, limit, standardHeaders: "draft-8", legacyHeaders: false, message: { error: "rate_limited" } }),
+    (req,res,next) => { if (!req.is("application/json")) return res.status(415).json({error:"json_required"}); next(); },
+    express.json({ limit: "2kb" }),
+    async (req,res,next) => {
+      const parsed = z.object({ email: z.string().trim().email().max(254).transform(value => value.toLowerCase()), consent: z.literal(true), locale: z.string().max(20).regex(/^[a-z]{2,3}(-[A-Za-z]{2,4})?$/) }).strict().safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: "invalid_request" });
+      if (!repository.saveNewsletter) return res.status(503).json({ error: "unavailable" });
+      try {
+        const reference = await repository.saveNewsletter({ ...parsed.data, source: "cookie-popup", consentVersion: "2026-12-04", consentedAt: new Date().toISOString() });
+        res.status(201).json({ reference });
+      } catch(error) { next(error); }
+    },
+  );
   app.use((_req, res) => res.status(404).json({ error: "not_found" }));
   app.use((error, _req, res, _next) => {
     const status =

@@ -48,3 +48,9 @@ SMTP ainda não configurado: os pedidos ficam guardados, sem avisos por email. Q
 Republicar com `npx vercel --prod` nesta pasta após `npm test`. O projeto foi ligado ao repositório existente; incluir a configuração e a adaptação Blob no próximo commit antes de usar deploys automáticos por push.
 
 Teste público realizado com dados fictícios, referência `d6d1ab64-3b4a-4547-8088-9f642e757b9c`; repetição devolveu a mesma referência. O objeto de teste permanece no armazenamento privado e expira automaticamente.
+
+## Pedidos de newsletter — revisão local de 4 de dezembro de 2026
+
+`POST /api/newsletter` recebe JSON com `email`, `consent: true` e `locale`. Aplica validação estrita, limite de 2 KB, controlo de origem e limite de pedidos próprio. Guarda o pedido e a prova de consentimento (origem, versão e data), com email normalizado e payload cifrado. Pedidos repetidos para o mesmo email devolvem a mesma referência, usando HMAC do email para procura sem o guardar em claro.
+
+No SQLite, os pedidos ficam na tabela `newsletter`, separada dos orçamentos. No Blob, ficam no prefixo privado `newsletter/`. Não entram na fila de notificações de orçamento. Seguem a retenção configurada, até 90 dias; o processo local de limpeza e a expiração Blob também se aplicam a estes registos. O endpoint regista pedidos de subscrição; a confirmação/gestão de subscritores e o envio de campanhas dependem da futura integração da empresa com o seu serviço de newsletters. Nenhum envio de campanha foi acrescentado a esta revisão local.
